@@ -234,7 +234,22 @@ const adjustProps = (schemaPart) => {
     schemaPart.forEach(adjustProps);
   } else {
     if (schemaPart.type === "object" && schemaPart.properties && schemaPart.additionalProperties === false) {
-      delete schemaPart.additionalProperties;
+      delete schemaPart.additionalProperties;      
+    }
+    // 过滤 Gemini 不支持的 JSON Schema 字段（解决 WorkBuddy 工具调用 400 报错）
+    const unsupportedKeys = [
+      "exclusiveMinimum",
+      "exclusiveMaximum",
+      "additionalProperties",
+      "$schema",
+      "default",
+      "const",
+      "propertyNames"
+    ];
+    for (const key of unsupportedKeys) {
+      if (key in schemaPart) {
+        delete schemaPart[key];
+      }
     }
     Object.values(schemaPart).forEach(adjustProps);
   }
