@@ -486,7 +486,7 @@ const transformMessages = async (messages) => {
           const calls = parts?.calls;
           parts = []; parts.calls = calls;
           contents.push({
-            role: "function", // ignored
+            role: "user", // ignored
             parts
           });
         }
