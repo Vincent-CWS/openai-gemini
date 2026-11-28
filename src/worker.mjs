@@ -14,7 +14,6 @@ export default {
 
     const url = new URL(request.url);
 
-    // 直接访问根域名时返回运行状态，方便检查连通性
     if (url.pathname === "/" || url.pathname === "") {
       return new Response("Gemini OpenAI-compatible transparent proxy is running.", {
         status: 200,
@@ -22,11 +21,9 @@ export default {
       });
     }
 
-    // 将 /v1/chat/completions 等路径直接映射到 Google 官方 /v1beta/openai/
     const targetPath = url.pathname.replace(/^\/v1(?=\/|$)/, "");
     const targetUrl = `${UPSTREAM_BASE}${targetPath}${url.search}`;
 
-    // 仅透传必要请求头，丢弃客户端 IP 与边缘节点头
     const headers = new Headers();
     for (const key of ["authorization", "content-type", "accept", "x-goog-api-key"]) {
       const val = request.headers.get(key);
@@ -34,10 +31,40 @@ export default {
     }
 
     const hasBody = !["GET", "HEAD"].includes(request.method);
+    let forwardBody = hasBody ? request.body : undefined;
+
+    // 为缺失 thought_signature 的历史工具调用自动补齐 Google 官方跳过标识
+    if (request.method === "POST" && targetPath.includes("/chat/completions")) {
+      const rawText = await request.text();
+      try {
+        const json = JSON.parse(rawText);
+        if (Array.isArray(json.messages)) {
+          for (const msg of json.messages) {
+            if (msg.role === "assistant" && Array.isArray(msg.tool_calls)) {
+              for (const tc of msg.tool_calls) {
+                if (!tc.extra_content?.google?.thought_signature) {
+                  tc.extra_content = {
+                    ...tc.extra_content,
+                    google: {
+                      ...tc.extra_content?.google,
+                      thought_signature: "skip_thought_signature_validator",
+                    },
+                  };
+                }
+              }
+            }
+          }
+        }
+        forwardBody = JSON.stringify(json);
+      } catch {
+        forwardBody = rawText;
+      }
+    }
+
     const upstreamRes = await fetch(targetUrl, {
       method: request.method,
       headers,
-      body: hasBody ? request.body : undefined,
+      body: forwardBody,
       redirect: "follow",
     });
 
