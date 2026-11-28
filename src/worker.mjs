@@ -33,11 +33,12 @@ export default {
     const hasBody = !["GET", "HEAD"].includes(request.method);
     let forwardBody = hasBody ? request.body : undefined;
 
-    // 为缺失 thought_signature 的历史工具调用自动补齐 Google 官方跳过标识
     if (request.method === "POST" && targetPath.includes("/chat/completions")) {
       const rawText = await request.text();
       try {
         const json = JSON.parse(rawText);
+
+        // 1. 补齐缺失的 thought_signature，避免多轮工具调用报 400
         if (Array.isArray(json.messages)) {
           for (const msg of json.messages) {
             if (msg.role === "assistant" && Array.isArray(msg.tool_calls)) {
@@ -55,6 +56,13 @@ export default {
             }
           }
         }
+
+        // 2. 限制单次最大输出 Token（可根据需要修改数值）
+        const MAX_OUTPUT_TOKENS = 4096;
+        if (!json.max_tokens || json.max_tokens > MAX_OUTPUT_TOKENS) {
+          json.max_tokens = MAX_OUTPUT_TOKENS;
+        }
+
         forwardBody = JSON.stringify(json);
       } catch {
         forwardBody = rawText;
